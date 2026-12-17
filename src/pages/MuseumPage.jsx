@@ -168,7 +168,7 @@ export default function MuseumPage() {
                   ENTER THE COLLECTION →
                 </TransitionLink>
                 <span className="sg-mobile-touch-hint">
-                  SWIPE UP/DOWN OR SIDEWAYS · TAP A PAINTING
+                  DRAG UP/DOWN TO WALK · SIDEWAYS TO LOOK · TAP
                 </span>
               </>
             )}
@@ -205,8 +205,8 @@ export default function MuseumPage() {
               </button>
             </div>
             <div className={`sg-corridor-hints ${hasInteracted ? 'is-dimmed' : ''}`}>
-              <span>SCROLL OR DRAG TO WALK ROUND</span>
-              <span>CLICK A PAINTING TO LOOK CLOSER</span>
+              <span>SCROLL OR DRAG UP/DOWN TO WALK</span>
+              <span>DRAG SIDEWAYS TO LOOK · CLICK TO FOCUS</span>
             </div>
           </div>
         </div>

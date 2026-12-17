@@ -37,31 +37,31 @@ const THEMES = {
 };
 
 // Build a dense 360° circular gallery ring:
-// All paintings (including the 6 former floor archive works) hang upright on the curved walls
-// alongside reserved studio frames (~25 outer bays + 13 inner bays = 38 upright wall frames).
+// All 38 curated NGA open-access paintings hang upright on the curved walls
+// (25 outer bays + 13 inner bays).
 function buildCorridorLayout() {
   const outerItems = [
-    wallArtworks[3], // Ocean's Form
+    wallArtworks[3], // The Boating Party (Mary Cassatt)
     extraGalleryFrames[0],
-    floorArtworks[0], // Stored Memory (upright gallery wall scale)
+    floorArtworks[0], // The Marquesa de Pontejos (Francisco Goya)
     extraGalleryFrames[1],
-    wallArtworks[1], // Mist in the Valley
+    wallArtworks[1], // Palmer River (Edward Mitchell Bannister)
     extraGalleryFrames[3],
-    floorArtworks[1], // Flight
+    floorArtworks[1], // First Snow at Veneux-Nadon (Alfred Sisley)
     extraGalleryFrames[4],
     extraGalleryFrames[6],
-    wallArtworks[4], // Coastal Stones
+    wallArtworks[4], // Crawford Notch (Thomas Cole)
     extraGalleryFrames[7],
-    floorArtworks[2], // Bear
+    floorArtworks[2], // Weasels at Play (Franz Marc)
     extraGalleryFrames[8],
     extraGalleryFrames[10],
-    wallArtworks[5], // Canyon Echoes
+    wallArtworks[5], // Laocoön (El Greco)
     extraGalleryFrames[11],
-    floorArtworks[3], // Void
+    floorArtworks[3], // La Grotte de la Loue (Gustave Courbet)
     extraGalleryFrames[12],
-    wallArtworks[6], // The Finale
+    wallArtworks[6], // Four Dancers (Edgar Degas)
     extraGalleryFrames[14],
-    floorArtworks[4], // Clouds
+    floorArtworks[4], // Cloud Study: Stormy Sunset (John Constable)
     extraGalleryFrames[15],
     extraGalleryFrames[16],
     extraGalleryFrames[17],
@@ -69,13 +69,13 @@ function buildCorridorLayout() {
   ];
 
   const innerItems = [
-    wallArtworks[0], // The Loyal Watcher
+    wallArtworks[0], // Self-Portrait (Rembrandt)
     extraGalleryFrames[2],
     extraGalleryFrames[5],
     extraGalleryFrames[19],
-    wallArtworks[2], // River's Edge
+    wallArtworks[2], // Skiffs (Gustave Caillebotte)
     extraGalleryFrames[9],
-    floorArtworks[5], // Bear II
+    floorArtworks[5], // Large Vase with Flowers (Odilon Redon)
     extraGalleryFrames[13],
     extraGalleryFrames[20],
     extraGalleryFrames[21],
@@ -338,8 +338,6 @@ export function createMuseumExperience({
 
   const pointer = new THREE.Vector2(10, 10);
   const clientPointer = { x: 0, y: 0 };
-  const lookPointer = new THREE.Vector2(0, 0);
-  const zeroPointer = new THREE.Vector2(0, 0);
   const raycaster = new THREE.Raycaster();
   const paintings = [];
   const innerFadeMaterials = [];
@@ -624,6 +622,18 @@ export function createMuseumExperience({
   });
 
   /* ── Interaction, Walk & Camera Control (Desktop + Mobile Touch) ── */
+  const MIN_CORRIDOR_YAW = -1.35; // Toward right (outer) wall
+  const MAX_CORRIDOR_YAW = 1.35; // Toward left (inner) wall
+  const look = {
+    yaw: 0,
+    targetYaw: 0,
+  };
+  const clampLookYaw = (offsetYaw) => {
+    const minOffset = MIN_CORRIDOR_YAW - corridorFraming.yawInward;
+    const maxOffset = MAX_CORRIDOR_YAW - corridorFraming.yawInward;
+    return Math.max(minOffset, Math.min(maxOffset, offsetYaw));
+  };
+
   let isDragging = false;
   let activePointerId = null;
   let activePointerType = 'mouse';
@@ -632,6 +642,7 @@ export function createMuseumExperience({
   let lastDragX = 0;
   let lastDragY = 0;
   let dragDistance = 0;
+  let dragAxis = null; // null | 'x' (horizontal look) | 'y' (forward/backward walk)
   let lastMoveTime = 0;
   let swipeVelocity = 0;
 
@@ -760,6 +771,7 @@ export function createMuseumExperience({
     lastDragX = event.clientX;
     lastDragY = event.clientY;
     dragDistance = 0;
+    dragAxis = null;
     swipeVelocity = 0;
     lastMoveTime = performance.now();
     document.body.style.cursor = 'grabbing';
@@ -782,11 +794,6 @@ export function createMuseumExperience({
     const normX = (event.clientX / window.innerWidth) * 2 - 1;
     const normY = -(event.clientY / window.innerHeight) * 2 + 1;
 
-    // Only apply hover look parallax for mouse pointers; keep touch camera centered down corridor
-    if (!isTouch) {
-      lookPointer.set(normX, normY);
-    }
-
     if (isDragging && (activePointerId === null || event.pointerId === activePointerId)) {
       const now = performance.now();
       const dtMs = Math.max(8, now - lastMoveTime);
@@ -799,16 +806,31 @@ export function createMuseumExperience({
 
       const tapSlop = isTouch ? 12 : 4;
       if (dragDistance > tapSlop) {
+        if (!dragAxis) {
+          const totalDx = Math.abs(event.clientX - dragStartX);
+          const totalDy = Math.abs(event.clientY - dragStartY);
+          dragAxis = totalDx >= totalDy ? 'x' : 'y';
+          clearHover();
+        }
         markUserInteracted();
         if (focusedArt) {
           closeFocus();
         }
-        // Support both sideways swipe (-dx) and vertical up/down swipe (-dy) cleanly
-        const dominantDelta = Math.abs(dy) >= Math.abs(dx) ? -dy : -dx;
-        const sensitivity = isTouch ? 0.0058 : 0.0032;
-        const angleStep = dominantDelta * sensitivity;
-        walk.target += angleStep;
-        swipeVelocity = angleStep / (dtMs * 0.001);
+
+        if (dragAxis === 'x') {
+          // Horizontal hold-and-drag turns the camera toward the left (inner) or right (outer) wall
+          const hfov = 2 * Math.atan(camera.aspect * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+          const lookSensitivity = (hfov / Math.max(1, window.innerWidth)) * 2;
+          const yawStep = dx * lookSensitivity;
+          look.targetYaw = clampLookYaw(look.targetYaw + yawStep);
+          swipeVelocity = yawStep / (dtMs * 0.001);
+        } else {
+          // Vertical hold-and-drag walks the gallery forward and backward
+          const walkSensitivity = isTouch ? 0.0058 : 0.0032;
+          const angleStep = -dy * walkSensitivity;
+          walk.target += angleStep;
+          swipeVelocity = angleStep / (dtMs * 0.001);
+        }
       }
       return;
     }
@@ -837,8 +859,19 @@ export function createMuseumExperience({
     const tapSlop = isTouch ? 14 : 6;
     const wasTap = dragDistance <= tapSlop;
 
+    const completedAxis = dragAxis;
     isDragging = false;
     activePointerId = null;
+    dragAxis = null;
+
+    if (!isTouch) {
+      pointer.set(
+        (event.clientX / window.innerWidth) * 2 - 1,
+        -(event.clientY / window.innerHeight) * 2 + 1,
+      );
+      clientPointer.x = event.clientX;
+      clientPointer.y = event.clientY;
+    }
 
     if (canvas.hasPointerCapture?.(event.pointerId)) {
       try {
@@ -865,8 +898,13 @@ export function createMuseumExperience({
       }
     } else if (isTouch && Math.abs(swipeVelocity) > 0.15) {
       // Natural inertial glide on touch swipe release
-      const momentum = Math.max(-1.6, Math.min(1.6, swipeVelocity * 0.22));
-      walk.target += momentum;
+      if (completedAxis === 'x') {
+        const yawMomentum = Math.max(-0.45, Math.min(0.45, swipeVelocity * 0.16));
+        look.targetYaw = clampLookYaw(look.targetYaw + yawMomentum);
+      } else {
+        const momentum = Math.max(-1.6, Math.min(1.6, swipeVelocity * 0.22));
+        walk.target += momentum;
+      }
     }
 
     swipeVelocity = 0;
@@ -922,6 +960,8 @@ export function createMuseumExperience({
   const handleResize = () => {
     const nextAspect = window.innerWidth / window.innerHeight;
     corridorFraming = getCorridorFraming(nextAspect);
+    look.targetYaw = clampLookYaw(look.targetYaw);
+    look.yaw = clampLookYaw(look.yaw);
     camera.aspect = nextAspect;
     camera.fov = corridorFraming.fov;
     camera.updateProjectionMatrix();
@@ -942,7 +982,7 @@ export function createMuseumExperience({
 
   const goalPos = new THREE.Vector3();
   const goalLook = new THREE.Vector3();
-  const computeCorridorCameraTarget = (angle, bobOffset, lookOffsetX, lookOffsetY) => {
+  const computeCorridorCameraTarget = (angle, bobOffset, yawOffset) => {
     const { camRadius, yawInward } = corridorFraming;
     const camX = camRadius * Math.sin(angle);
     const camZ = camRadius * Math.cos(angle);
@@ -952,14 +992,13 @@ export function createMuseumExperience({
     const tz = -Math.sin(angle);
     const nx = -Math.sin(angle);
     const nz = -Math.cos(angle);
-    const yaw = yawInward + (reducedMotion ? 0 : 0.25 * lookOffsetX);
+    const yaw = yawInward + yawOffset;
     const dirX = tx * Math.cos(yaw) + nx * Math.sin(yaw);
     const dirZ = tz * Math.cos(yaw) + nz * Math.sin(yaw);
-    const lookY = LOOK_HEIGHT + (reducedMotion ? 0 : 0.25 * SCALE * lookOffsetY);
-    goalLook.set(camX + dirX * 14, lookY, camZ + dirZ * 14);
+    goalLook.set(camX + dirX * 14, LOOK_HEIGHT, camZ + dirZ * 14);
   };
 
-  computeCorridorCameraTarget(0, 0, 0, 0);
+  computeCorridorCameraTarget(0, 0, 0);
   const smoothedLook = goalLook.clone();
   camera.lookAt(smoothedLook);
 
@@ -1003,6 +1042,8 @@ export function createMuseumExperience({
 
     // ── Walk & Fly-In Camera Kinematics ──
     const damp = Math.min(1, dt * (reducedMotion ? 20 : 2.4));
+    const lookDamp = Math.min(1, dt * (reducedMotion ? 20 : 8.5));
+    look.yaw += (look.targetYaw - look.yaw) * lookDamp;
 
     if (focusedArt) {
       const focusDamp = Math.min(1, dt * (reducedMotion ? 20 : 3.6));
@@ -1016,7 +1057,7 @@ export function createMuseumExperience({
       walk.at = walk.flyFrom + (walk.flyTo - walk.flyFrom) * eased;
 
       const bob = 0.012 * SCALE * Math.sin(1.4 * elapsed);
-      computeCorridorCameraTarget(walk.at, bob, lookPointer.x, lookPointer.y);
+      computeCorridorCameraTarget(walk.at, bob, look.yaw);
 
       camera.position.lerp(goalPos, damp);
       smoothedLook.lerp(goalLook, damp);
@@ -1035,10 +1076,10 @@ export function createMuseumExperience({
       walk.velocity = (walk.at - prevAt) / dt;
 
       const bob = reducedMotion ? 0 : 0.012 * SCALE * Math.sin(1.4 * elapsed);
-      computeCorridorCameraTarget(walk.at, bob, lookPointer.x, lookPointer.y);
+      computeCorridorCameraTarget(walk.at, bob, look.yaw);
 
       camera.position.lerp(goalPos, damp);
-      smoothedLook.lerp(goalLook, damp);
+      smoothedLook.lerp(goalLook, lookDamp);
       camera.lookAt(smoothedLook);
     }
 
@@ -1120,11 +1161,6 @@ export function createMuseumExperience({
       } else {
         clearHover();
       }
-    }
-
-    // Gently re-center look parallax when on touch devices
-    if (activePointerType !== 'mouse') {
-      lookPointer.lerp(zeroPointer, Math.min(1, dt * 6));
     }
 
     renderer.render(scene, camera);
